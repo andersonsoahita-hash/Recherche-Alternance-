@@ -10,6 +10,8 @@ var ONGLETS = {
 };
 var EXPEDITEUR = 'noreplyomnes@srea.omneseducation.com';
 var RECHERCHE = 'from:' + EXPEDITEUR + ' subject:Alternance newer_than:8d';
+// Même recherche que la page : réponses de recruteurs des 45 derniers jours.
+var REPONSES = 'newer_than:45d -from:me -from:indeed.com -from:linkedin.com -from:glassdoor.com -from:inseec.com -from:hellowork.com -from:welcometothejungle.com -from:formsubmit.co -from:allovoisins.com -from:' + EXPEDITEUR + ' -category:promotions ("candidature" OR "your application" OR "entretien")';
 var MODELE = 'claude-sonnet-5-5';
 var MAX_CLAUDE_PAR_JOUR = 40;
 
@@ -47,7 +49,7 @@ function doPost(e) {
     if (brut.length > 600000) throw erreur_('trop_long');
     var d = JSON.parse(brut);
     if (!cleValide_(d.cle)) { Utilities.sleep(1500); throw erreur_('cle'); }
-    var actions = { ping: ping_, get_values: lire_, update_values: ecrire_, search_threads: chercherMails_, get_thread: lireMail_, sample: demanderClaude_ };
+    var actions = { ping: ping_, get_values: lire_, update_values: ecrire_, search_threads: chercherMails_, get_thread: lireMail_, reponses: lireReponses_, sample: demanderClaude_ };
     if (!Object.prototype.hasOwnProperty.call(actions, d.action)) throw erreur_('action');
     return reponse_({ ok: true, payload: actions[d.action](d.input || {}) });
   } catch (err) {
@@ -134,6 +136,14 @@ function lireMail_(input) {
   var m = fil.getMessages()[0];
   if (m.getFrom().toLowerCase().indexOf(EXPEDITEUR) < 0 || !/^Alternance/i.test(m.getSubject())) throw erreur_('interdit');
   return { messages: [{ subject: m.getSubject(), date: m.getDate().toISOString(), plaintextBody: m.getPlainBody() }] };
+}
+
+/** Lecture seule : extraits des mails qui parlent de candidature ou d'entretien. Aucune recherche libre. */
+function lireReponses_() {
+  return { mails: GmailApp.search(REPONSES, 0, 50).map(function (t) {
+    var tous = t.getMessages(), m = tous[tous.length - 1];
+    return { id: t.getId(), subject: m.getSubject(), sender: m.getFrom(), date: m.getDate().toISOString(), texte: m.getPlainBody().slice(0, 4000) };
+  }) };
 }
 
 /** Facultatif et payant : propriété du script CLE_ANTHROPIC (clé API Claude). */

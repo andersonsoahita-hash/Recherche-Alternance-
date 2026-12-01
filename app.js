@@ -4,7 +4,7 @@ const STAT=['À traiter','CV prêt','À déposer','Envoyée','Relancée','Entret
 const SOURCES=['Mail école',"Match'Up",'Site carrière','Indeed','LinkedIn','Mail direct','Appel'];
 const OPEN=['À traiter','CV prêt','À déposer'];
 const toO=r=>Object.fromEntries(KEYS.map((k,i)=>[k,String(r[i]??'')]));
-const S={tab:'jour',offers:SEED.offres.map(toO),cvs:structuredClone(SEED.cvs),sel:null,cv:null,filter:'ouvertes',live:false,adding:false,mob:'form',prep:{},busy:false,send:null,redo:new Set()};
+const S={tab:'jour',offers:SEED.offres.map(toO),cvs:structuredClone(SEED.cvs),sel:null,cv:null,filter:'ouvertes',live:false,adding:false,mob:'form',prep:{},busy:false,send:null,redo:new Set(),replies:[],mcache:{}};
 let mcp=null,sample=null,downloads=null;
 if(Serveur.ok())document.getElementById('forget').addEventListener('click',Serveur.forget);else document.getElementById('forget').hidden=true;
 
@@ -74,9 +74,33 @@ async function importMail(manual){
  catch(e){S.mail='Mail école non lu : '+(e&&e.code?why(e).replace('Google Sheets','Gmail').replace('Le Sheet','Gmail'):'lecture impossible.');if(manual)toast(S.mail)}jobMsg('')}
 async function refresh(manual){if(S.busy||S.refreshing){if(manual)toast('Une mise à jour est déjà en cours.');return}
  if(S.adding||S.sel||S.cvs.some(c=>c.dirty)){if(manual)toast('Enregistre ou ferme ce qui est ouvert, puis actualise.');return}
- S.refreshing=true;try{await load();if(S.live){await importMail(manual);S.last=Date.now();render()}}finally{S.refreshing=false}
+ S.refreshing=true;try{await load();if(S.live){await importMail(manual);render();await checkReplies(manual);S.last=Date.now();render()}}finally{S.refreshing=false}
  if(S.live&&sample)await prepareAll(S.offers.filter(needs))}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.live&&Date.now()-(S.last||0)>9e5&&S.tab!=='cv'&&!/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName))refresh(false)});
+
+/* ---------- réponses des recruteurs ---------- */
+const REPONSES='newer_than:45d -from:me -from:indeed.com -from:linkedin.com -from:glassdoor.com -from:inseec.com -from:hellowork.com -from:welcometothejungle.com -from:formsubmit.co -from:allovoisins.com -from:noreplyomnes@srea.omneseducation.com -category:promotions ("candidature" OR "your application" OR "entretien")';
+const flat=t=>norm(t).replace(/[’‘]/g,"'").replace(/\s+/g,' ');
+const SIGNES=[['refus','Refus probable',/pas en mesure de (poursuivre|donner suite|retenir)|ne (pouvons|pourrons|souhaitons|donnerons) pas (donner (de )?suite|poursuivre|retenir)|pas (pu |souhaite )?donner (de |une )?suite|ne donnerons pas (de |une )?suite|pas de suite favorable|suite (defavorable|negative)|(n'a|n'avons) pas (ete )?retenu|pas ete retenue?|pas retenir (votre|ta)|poste (a ete |est )?pourvu|not (be )?(moving|proceeding) (forward)?|not (to )?(move|proceed) forward|not (been )?(selected|shortlisted)/],
+ ['cv','CV demandé',/besoin de recevoir (votre|ton) cv|transmettez-nous votre cv|envoyez-nous votre cv/],
+ ['entretien','Entretien possible',/(vous|te) (proposer|convier|inviter)[^.]{0,80}(entretien|echange|visio|rencontr)|(souhaitons|souhaiterions|aimerions|serions ravis)[^.]{0,80}(entretien|echanger|rencontrer)|(vos|tes) disponibilites|invite[^.]{0,40}interview|schedule[^.]{0,30}(interview|call)/],
+ ['recu','Candidature reçue',/bien recu (votre|ta) candidature|accusons reception|candidature a bien ete (recue|envoyee|enregistree|transmise)|received your application|merci (pour|de) (votre|ta) candidature/]];
+function classer(texte){const t=flat(texte);for(const[k,nom,re]of SIGNES){const m=t.match(re);if(!m)continue;const avant=t.slice(Math.max(0,m.index-160),m.index);
+  if((k==='refus'||k==='entretien')&&/(sans (reponse|retour|nouvelles?)|si (votre|ton) (profil|candidature))[^.]*$/.test(avant))continue;return{k,nom,i:m.index}}return null}
+const VAGUES=['cabinet','agence','societe','groupe','design','publicite','production','audiovisuelle','france','energies','active','beauty','communication','digital','marketing','paris'];
+function offreDe(m){const t=flat(m.sender+' '+m.subject+' '+m.texte);return S.offers.find(o=>!['Expirée','Écartée'].includes(o.statut)&&flat(o.entreprise).split(/[^a-z0-9]+/).some(w=>w.length>=4&&!VAGUES.includes(w)&&has(t,w)))}
+const vus=()=>{try{return JSON.parse(S.prep['mails-vus']||'[]')}catch(e){return[]}};
+async function lireReponses(){const p=(await mcp.callTool('Gmail','reponses',{})).payload,l=p.mails||[];l.forEach(m=>S.mcache[m.id]=m);return l}
+async function checkReplies(manual){try{jobMsg('Recherche des réponses…');const l=await lireReponses();
+  S.replies=l.filter(m=>!vus().includes(m.id)).map(m=>{const c=classer(m.subject+'. '+m.texte);return c&&{...m,...c,offre:offreDe(m)}}).filter(m=>m&&(m.k!=='recu'||m.offre)).sort((a,b)=>String(b.date).localeCompare(String(a.date)))}
+ catch(e){S.replyErr='Réponses non lues dans le mail.';if(manual)toast(S.replyErr)}jobMsg('')}
+function repliesCard(){if(!S.replies.length)return null;
+ const vu=async m=>{S.replies=S.replies.filter(x=>x!==m);await savePrep('mails-vus',JSON.stringify([...vus(),m.id].slice(-300)));render()};
+ return h('section',{class:'card'},h('h2',{},'Réponses reçues par mail · '+S.replies.length),S.replies.map(m=>{const o=m.offre&&S.offers.find(x=>x.id===m.offre.id),cible=m.k==='refus'?'Refus':m.k==='entretien'?'Entretien':null,t=m.texte.replace(/\s+/g,' ');
+  return h('div',{class:'reply '+m.k},h('div',{class:'row'},h('span',{class:'pill'},m.nom),h('span',{class:'mut'},new Date(m.date).toLocaleDateString('fr-FR',{day:'numeric',month:'short'})+(o?' · '+o.entreprise+' ('+o.statut+')':' · pas reliée à une offre suivie'))),
+   h('strong',{},m.subject),h('span',{class:'mut'},m.sender),h('p',{},(m.i>90?'… '+t.slice(m.i-90,m.i+190).replace(/^\S*\s/,''):t.slice(0,280))+'…'),
+   h('div',{class:'row'},o&&cible&&o.statut!==cible?btn('Marquer « '+cible+' »',async()=>{o.statut=cible;if(await saveOffer(o))await vu(m)},'p'):null,h('a',{class:'b',href:'https://mail.google.com/mail/u/0/#all/'+encodeURIComponent(m.id),target:'_blank',rel:'noopener'},'Ouvrir le mail ↗'),btn('Vu, masquer',()=>vu(m))))}),
+  h('p',{class:'mut'},'Détection automatique : ouvre le mail avant de conclure.'))}
 
 /* ---------- Claude ---------- */
 const factsText=()=>JSON.stringify(S.cvs.map(c=>({nom:c.nom,...c.data,email:undefined,tel:undefined})));
@@ -194,7 +218,7 @@ function vJour(){const c=s=>S.offers.filter(o=>s.includes(o.statut)).length,open
  const rel=S.offers.filter(o=>o.statut==='Envoyée'&&o.maj&&Date.now()-new Date(o.maj)>=7*864e5);
  return[h('h1',{},new Date().toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'}).replace(/^./,x=>x.toUpperCase())),
  h('div',{class:'kpis'},[[open.length,'à déposer'],[c(['Envoyée','Relancée']),'envoyées'],[c(['Entretien']),'entretiens'],[rel.length,'à relancer']].map(([n,l])=>h('div',{class:'kpi'},h('b',{},n),l))),
- updateCard(),prepButton(),h('h2',{},'À déposer, par échéance'),open.length?open.map(offerRow):h('p',{class:'note'},'Rien en attente. Importe le mail école ou ajoute une offre dans l’onglet Offres.'),
+ updateCard(),repliesCard(),prepButton(),h('h2',{},'À déposer, par échéance'),open.length?open.map(offerRow):h('p',{class:'note'},'Rien en attente. Importe le mail école ou ajoute une offre dans l’onglet Offres.'),
  (()=>{const l=S.offers.filter(o=>['Envoyée','Relancée','Entretien','Offre'].includes(o.statut)&&!rel.includes(o)).sort(byDue);return l.length?[h('h2',{},'En cours'),l.map(offerRow)]:null})(),
  late.length?[h('h2',{},'Date dépassée : à marquer envoyées ou expirées'),late.map(offerRow)]:null,
  rel.length?[h('h2',{},'Relances (7 jours sans réponse)'),rel.map(offerRow)]:null]}
@@ -285,7 +309,7 @@ function vGuide(){const card=(t,...k)=>h('section',{class:'card'},h('h2',{},t),.
  card('Avant chaque envoi',ul(['Le titre du CV reprend l’intitulé de l’annonce.','Chaque outil cité, tu sais l’utiliser en entretien.','Les pièces demandées sont jointes (CV, book, portfolio).','Le lien Portfolio s’ouvre.'])),
  card('Match’Up : tout ce qu’il propose (relevé le 1er décembre)',tbl([['Rubrique','Ce qu’on y fait'],['Tableau de bord','État du profil, offres recommandées, raccourci Matching Kit'],['Job dating et événements','Liste des événements par ville (page externe)'],['Mon profil et CV','CV école et CV perso, profil comportemental, titre, coordonnées, formation, langues, compétences, expériences'],['Les offres','Recherche, ville ou proximité du campus ; filtres durée, dates, niveau, famille de métiers, type de contrat, secteur'],['Offres recommandées','Sélection selon ton profil avec un score, et celles de ton conseiller'],['Offres sauvegardées et recherches','Garder une offre ou une recherche'],['Mes candidatures','Internes et externes ; statuts envoyée, entretien, acceptée, déclinée'],['Matching Kit','Par offre : fiche entreprise, 3 points forts, checklist, pitch, 5 questions et réponses, pièges, mails de candidature, remerciement et relance'],['Fiche d’une offre','Générer le kit, postuler (parfois via le site de l’entreprise), partager, sauvegarder']])),
  card('Demandes à copier dans Claude',asks.map(a=>h('div',{class:'row between'},h('span',{},a),btn('Copier',()=>copy(a))))),
- card('Ce que la page ne fait pas seule',ul(['Elle ne lit pas un lien seul : colle le texte de l’annonce, ou donne le lien à Claude.','Elle ne postule pas toute seule : « Vérifier et envoyer » montre le CV, le dépôt et l’état ; pour que Claude dépose, copie la demande et colle-la dans la conversation.','Match’Up demande ta connexion ; la page ne le lit pas.','Rien ne tourne quand elle est fermée. À l’ouverture et avec « Actualiser », elle relit le mail école et prépare les CV manquants.']))]}
+ card('Ce que la page ne fait pas seule',ul(['Elle ne lit pas un lien seul : colle le texte de l’annonce, ou donne le lien à Claude.','Elle ne postule pas toute seule : « Vérifier et envoyer » montre le CV, le dépôt et l’état ; pour que Claude dépose, copie la demande et colle-la dans la conversation.','Match’Up demande ta connexion ; la page ne le lit pas.','Rien ne tourne quand elle est fermée. À l’ouverture et avec « Actualiser », elle relit le mail école, cherche les réponses des recruteurs et prépare les CV manquants.']))]}
 function render(){const nav=document.getElementById('nav');nav.replaceChildren(...TABS.map(([k,l])=>h('button',{type:'button','aria-current':S.tab===k?'page':false,onclick:()=>{S.sel=null;S.send=null;S.adding=false;go(k)}},h('span',{},matchMedia('(max-width:899px)').matches?SHORT[k]:l),k==='offres'?h('span',{class:'n'},S.offers.filter(o=>OPEN.includes(o.statut)&&!(due(o)&&due(o)<Date.now())).length||''):null)));
  const v=!Serveur.ok()?Serveur.card(h):{jour:vJour,offres:vOffres,cv:vCV,prepa:vPrepa,guide:vGuide}[S.tab]();const banner=loadError&&Serveur.ok()?h('div',{class:'note bad'},loadError+' Les données affichées sont celles de départ. ',btn('Réessayer',()=>refresh(true))):null;
  document.getElementById('app').replaceChildren(...[banner,...v.flat(3)].filter(Boolean))}
