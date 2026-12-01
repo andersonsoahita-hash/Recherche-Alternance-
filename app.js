@@ -25,7 +25,7 @@ const nextId=()=>'O-'+String(Math.max(0,...S.offers.map(o=>+o.id.slice(2)||0))+1
 const sync=m=>document.getElementById('sync').textContent=m;
 const clean=v=>{v=String(v??'');return /^[=+\-@]/.test(v)?"'"+v:v};
 async function gs(tool,input){const r=await mcp.callTool('Google Sheets',tool,input,{cache:false});let p=r.payload;if(typeof p==='string'){try{p=JSON.parse(p)}catch(e){}}return p&&p.content&&p.content.spreadsheetId?p.content:p}
-const why=e=>({cle:'Clé refusée : déconnecte cet appareil puis recolle la bonne clé.',reseau:'Le serveur ne répond pas : vérifie l’adresse, le déploiement et ta connexion.',onglet:'Un onglet manque dans le Sheet : relance « installer » dans Apps Script.'}[e&&e.code]||('Le Sheet n’a pas répondu ('+((e&&e.code)||'erreur')+').'))
+const why=e=>({cle:'Clé refusée : déconnecte cet appareil puis recolle la bonne clé.',reseau:'Le serveur ne répond pas : vérifie l’adresse, le déploiement et ta connexion.',vide:'Ce Google Sheet n’a aucun CV : installe le script dans le Sheet « Alternance » déjà rempli, puis reconnecte cet appareil.',onglet:'Un onglet manque dans le Sheet : relance « installer » dans Apps Script.'}[e&&e.code]||('Le Sheet n’a pas répondu ('+((e&&e.code)||'erreur')+').'))
 let loadError=null;
 async function load(){if(!mcp){loadError='Cette vue ne peut pas joindre Google Sheets. Rien ne sera enregistré.';sync('Aperçu, non enregistré');render();return}
  sync('Lecture du Sheet…');
@@ -35,7 +35,7 @@ async function load(){if(!mcp){loadError='Cette vue ne peut pas joindre Google S
   const cv=[];for(const r of (b.values||[])){if(!r[0])continue;try{const d=JSON.parse(r[2]);cv.push({id:r[0],nom:r[1]||d.titre||r[0],data:d})}catch(e){}}
   const pr=await gs('get_values',{range:'Prepa!A2:C50'});S.prep=Object.fromEntries((pr.values||[]).filter(r=>r[0]).map(r=>[r[0],r[1]||'']));
   S.live=true;loadError=null;
-  if(cv.length)S.cvs=cv;else if(!(b.values||[]).length){await gs('update_values',{range:'CV!A2:D'+(S.cvs.length+1),values:S.cvs.map(cvRow)})}else S.cvs=[];
+  if(cv.length)S.cvs=cv;else if(!(b.values||[]).length){if(!S.cvs.length)throw{code:'vide'};await gs('update_values',{range:'CV!A2:D'+(S.cvs.length+1),values:S.cvs.map(cvRow)})}else S.cvs=[];
   sync('Synchronisé avec le Sheet')}
  catch(e){S.live=false;loadError=why(e);sync('Non synchronisé')}
  SEED.photo=S.prep.photo||'';
