@@ -1,0 +1,5 @@
+node_modules/
+*.log
+seed.json
+*.pdf
+.env
