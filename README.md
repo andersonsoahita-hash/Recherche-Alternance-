@@ -12,11 +12,12 @@ Suivi des offres d'alternance, CV adaptés et préparation. Les données vivent 
 5. **Déployer > Nouveau déploiement > Application web** :
    - Exécuter en tant que : **Moi**
    - Qui a accès : **Tout le monde** (sans la clé, le serveur refuse tout)
-6. Copie l'adresse qui finit par `/exec`.
+6. Copie l'adresse qui finit par `/exec` (voir la partie 2).
 
 ## 2. Ouvrir la page
 
-Sur GitHub : **Settings > Pages > Deploy from a branch > main / (root)**. Ouvre la page, colle l'adresse et la clé.
+Sur GitHub : **Settings > Pages > Deploy from a branch > main / (root)**. Ouvre la page et colle la clé (une fois par appareil).
+L'adresse du serveur est la constante `SERVEUR` dans `bridge.js` : remplace-la si ton déploiement change d'adresse.
 
 Ta photo : onglet **Mes CV > Coordonnées > Ma photo**.
 
@@ -32,7 +33,7 @@ Sans cette clé, tout le reste fonctionne.
 
 ## Sécurité
 
-- Ne mets **jamais** la clé, la clé API ou l'adresse `/exec` dans ce dépôt (il est public).
+- Ne mets **jamais** la clé ni la clé API dans ce dépôt (il est public). L'adresse `/exec` y figure : sans la clé, le serveur refuse tout. En cas d'abus, archive le déploiement.
 - Le Sheet reste privé : ne le partage pas.
 - Quelqu'un qui aurait la clé pourrait lire ces mails de candidature : garde-la pour toi.
 - Clé fuitée ? Exécute `nouvelleCle` dans Apps Script, puis reconnecte tes appareils.
